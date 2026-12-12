@@ -13,11 +13,14 @@ from ..parse import norm
 BASE = "https://www.vinted.fr"
 
 ITEM_BLOCK_RE = re.compile(r'data-testid="product-item-id-(\d+)"')
-TITLE_ATTR_RE = re.compile(r'<a href="(/items/[^"?]+)[^"]*"[^>]*title="([^"]*)"')
+HREF_RE = re.compile(r'<a href="(/items/[^"?]+)[^"]*"')
+# The accessible summary ("<title>, marque: X, état: Y, 15.00 €, 16.45 €") used to sit in the <a title>; since
+# 2026-12 it lives in a nested <div title> and in the image alt. Take whichever comes first in the item block.
+TITLE_ATTR_RE = re.compile(r'(?:title|alt)="([^"]*€[^"]*)"')
 IMG_RE = re.compile(r'<img src="(https://images\d*\.vinted\.net/[^"]+)"')
 FAV_RE = re.compile(r"ajouté aux favoris par (\d+)")
-TAIL_RE = re.compile(r"^(?P<title>.*?)(?:, Marque: (?P<brand>.*?))?(?:, Taille: [^,]*)?(?:, État: (?P<cond>[^,]*))?, "
-                     r"(?P<price>[\d.,\s ]+) €(?:, (?P<total>[\d.,\s ]+) €)?$")
+TAIL_RE = re.compile(r"^(?P<title>.*?)(?:, Marque ?: (?P<brand>.*?))?(?:, Taille ?: [^,]*)?(?:, État ?: (?P<cond>[^,]*))?, "
+                     r"(?P<price>[\d.,\s ]+) €(?:, (?P<total>[\d.,\s ]+) €)?$", re.I)
 
 
 def _money(s: str | None) -> float | None:
@@ -79,10 +82,10 @@ class Vinted:
             done.add(item_id)
             end = next((s for s, other in zip(starts[i + 1:], ids[i + 1:]) if other != item_id), pos + 12000)
             block = page_html[pos:end]
-            t = TITLE_ATTR_RE.search(block)
-            if not t:
+            href, t = HREF_RE.search(block), TITLE_ATTR_RE.search(block)
+            if not href or not t:
                 continue
-            raw = html.unescape(t.group(2))
+            raw = html.unescape(t.group(1))
             m = TAIL_RE.match(raw)
             if not m:
                 continue
@@ -91,7 +94,7 @@ class Vinted:
             yield {
                 "source": "vinted",
                 "source_id": item_id,
-                "url": BASE + t.group(1),
+                "url": BASE + href.group(1),
                 "title": m.group("title").strip(),
                 "brand": m.group("brand"),
                 "condition": m.group("cond"),
